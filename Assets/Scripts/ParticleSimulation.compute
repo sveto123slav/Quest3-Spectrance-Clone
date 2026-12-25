@@ -1,0 +1,59 @@
+#pragma kernel CSMain
+
+struct Particle
+{
+    float3 position;
+    float3 velocity;
+    float4 color;
+};
+
+RWStructuredBuffer<Particle> particles;
+uint particleCount;
+float deltaTime;
+float3 leftHandPos;
+float3 rightHandPos;
+float leftForce;
+float rightForce;
+float3 boundsSize;
+
+float hash(float n) { return frac(sin(n) * 43758.5453123); }
+
+[numthreads(256, 1, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID)
+{
+    uint idx = id.x;
+    if (idx >= particleCount) return;
+
+    Particle p = particles[idx];
+
+    float3 toLeft = leftHandPos - p.position;
+    float distLeft = length(toLeft) + 0.05;
+    if (distLeft < 1.5 && abs(leftForce) > 0.01)
+    {
+        float3 dirL = toLeft / distLeft;
+        p.velocity += dirL * (leftForce / (distLeft * distLeft)) * deltaTime;
+        p.color = lerp(p.color, float4(0.1, 0.8, 1.0, 1.0), deltaTime * 3.0);
+    }
+
+    float3 toRight = rightHandPos - p.position;
+    float distRight = length(toRight) + 0.05;
+    if (distRight < 1.5 && abs(rightForce) > 0.01)
+    {
+        float3 dirR = toRight / distRight;
+        p.velocity += dirR * (rightForce / (distRight * distRight)) * deltaTime;
+        p.color = lerp(p.color, float4(1.0, 0.2, 0.7, 1.0), deltaTime * 3.0);
+    }
+
+    p.velocity *= pow(0.35, deltaTime);
+    p.position += p.velocity * deltaTime;
+
+    if (abs(p.position.x) > boundsSize.x) { p.position.x = sign(p.position.x) * boundsSize.x; p.velocity.x *= -0.7; }
+    if (p.position.y < 0.2 || p.position.y > boundsSize.y) { p.position.y = clamp(p.position.y, 0.2, boundsSize.y); p.velocity.y *= -0.7; }
+    if (p.position.z < 0.3 || p.position.z > boundsSize.z) { p.position.z = clamp(p.position.z, 0.3, boundsSize.z); p.velocity.z *= -0.7; }
+
+    float hueShift = sin(p.position.x * 2.0 + p.position.y * 2.0) * 0.5 + 0.5;
+    float4 targetRainbow = float4(hueShift, 1.0 - hueShift, abs(sin(p.position.z * 3.0)), 1.0);
+    p.color = lerp(p.color, targetRainbow, deltaTime * 0.4);
+
+    particles[idx] = p;
+}
